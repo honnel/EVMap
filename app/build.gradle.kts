@@ -126,6 +126,7 @@ android {
 
     packaging {
         jniLibs {
+            useLegacyPackaging = true
             pickFirsts.addAll(
                 listOf(
                     "lib/x86/libc++_shared.so",
