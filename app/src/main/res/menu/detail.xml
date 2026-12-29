@@ -15,6 +15,13 @@
         app:showAsAction="ifRoom" />
 
     <item
+        android:id="@+id/menu_notify_available"
+        android:icon="@drawable/ic_notify_off"
+        android:title="@string/notify_available"
+        android:visible="false"
+        app:showAsAction="ifRoom" />
+
+    <item
         android:id="@+id/menu_edit"
         android:icon="@drawable/ic_edit"
         android:title="@string/edit_at_datasource" />

@@ -42,6 +42,7 @@ import net.vonforst.evmap.model.FilterValue
 import net.vonforst.evmap.model.FilterValues
 import net.vonforst.evmap.model.getMultipleChoiceValue
 import net.vonforst.evmap.model.getSliderValue
+import net.vonforst.evmap.notifications.AvailabilityWatchWorker
 import net.vonforst.evmap.storage.AppDatabase
 import net.vonforst.evmap.storage.ChargeLocationsRepository
 import net.vonforst.evmap.storage.EncryptedPreferenceDataStore
@@ -258,6 +259,26 @@ class MapViewModel(application: Application, private val state: SavedStateHandle
             addSource(filteredConnectors, callback)
             addSource(filteredMinPower, callback)
         }
+    }
+
+    /**
+     * Whether the user will be notified when the current charger becomes available
+     */
+    val watchingAvailability: LiveData<Boolean> = chargerSparse.switchMap { charger ->
+        charger?.let { AvailabilityWatchWorker.isWatching(getApplication(), it) }
+            ?: MutableLiveData(false)
+    }
+
+    fun startWatchingAvailability(charger: ChargeLocation, chargepoints: List<Chargepoint>) {
+        viewModelScope.launch {
+            // the background worker loads the charger from the DB
+            db.chargeLocationsDao().insertOrReplaceIfNoDetailedExists(0, charger)
+            AvailabilityWatchWorker.start(getApplication(), charger, chargepoints)
+        }
+    }
+
+    fun stopWatchingAvailability(charger: ChargeLocation) {
+        AvailabilityWatchWorker.stop(getApplication(), charger)
     }
 
     val teslaPricing = availability.map {

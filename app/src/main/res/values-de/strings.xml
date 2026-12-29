@@ -393,4 +393,16 @@
     <string name="auto_use_new_map_screen">Neue Kartendarstellung (beta)</string>
     <string name="auto_confirm_delete_profile">Filterprofil „%s“ löschen?</string>
     <string name="plug_mcs">MCS</string>
+    <string name="notify_available">Benachrichtigen, wenn frei</string>
+    <string name="notify_available_stop">Beobachten beenden</string>
+    <string name="notify_available_started">Du wirst benachrichtigt, sobald diese Ladestation frei wird (für bis zu %d Stunden)</string>
+    <string name="notify_available_stopped">Du wirst nicht mehr benachrichtigt</string>
+    <string name="notify_available_already">Diese Ladestation ist gerade frei</string>
+    <string name="notify_available_no_data">Für diese Ladestation gibt es gerade keinen Echtzeitstatus</string>
+    <string name="notify_available_permission">Bitte Benachrichtigungen für EVMap erlauben</string>
+    <string name="notify_available_watching">Warte auf einen freien Ladepunkt…</string>
+    <string name="notify_available_title">Frei: %s</string>
+    <string name="notify_available_ended">Es ist kein Ladepunkt frei geworden. EVMap beobachtet nicht weiter.</string>
+    <string name="notification_channel_available">Ladestation frei</string>
+    <string name="notification_channel_watching">Ladestationen beobachten</string>
 </resources>

@@ -2,6 +2,7 @@ package net.vonforst.evmap.fragment
 
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
+import android.Manifest.permission.POST_NOTIFICATIONS
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -14,6 +15,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.format.DateUtils
 import android.text.method.KeyListener
 import android.view.ContextThemeWrapper
@@ -34,6 +36,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresPermission
 import androidx.appcompat.widget.PopupMenu
 import androidx.appcompat.widget.TooltipCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationListenerCompat
 import androidx.core.view.MenuCompat
@@ -91,7 +94,9 @@ import net.vonforst.evmap.adapter.GalleryAdapter
 import net.vonforst.evmap.adapter.PlaceAutocompleteAdapter
 import net.vonforst.evmap.adapter.buildDetails
 import net.vonforst.evmap.adapter.chargepointWithAvailability
+import net.vonforst.evmap.api.availability.ChargepointStatus
 import net.vonforst.evmap.api.chargeprice.ChargepriceApi
+import net.vonforst.evmap.api.nameForPlugType
 import net.vonforst.evmap.api.stringProvider
 import net.vonforst.evmap.autocomplete.ApiUnavailableException
 import net.vonforst.evmap.autocomplete.PlaceWithBounds
@@ -101,12 +106,15 @@ import net.vonforst.evmap.location.FusionEngine
 import net.vonforst.evmap.location.LocationEngine
 import net.vonforst.evmap.location.Priority
 import net.vonforst.evmap.model.ChargeLocation
+import net.vonforst.evmap.model.Chargepoint
 import net.vonforst.evmap.model.ChargepointListItem
 import net.vonforst.evmap.model.ChargerPhoto
 import net.vonforst.evmap.model.FILTERS_CUSTOM
 import net.vonforst.evmap.model.FILTERS_DISABLED
 import net.vonforst.evmap.model.FILTERS_FAVORITES
 import net.vonforst.evmap.navigation.safeNavigate
+import net.vonforst.evmap.notifications.AvailabilityWatchWorker
+import net.vonforst.evmap.notifications.occupiedChargepoints
 import net.vonforst.evmap.shouldUseImperialUnits
 import net.vonforst.evmap.storage.PreferenceDataSource
 import net.vonforst.evmap.ui.HideOnScrollFabBehavior
@@ -156,6 +164,8 @@ class MapFragment : Fragment(), OnMapReadyCallback, MenuProvider {
     private var popupMenu: PopupMenu? = null
     private var insetBottom: Int = 0
     private lateinit var favToggle: MenuItem
+    private lateinit var notifyToggle: MenuItem
+    private var pendingAvailabilityWatch: Pair<ChargeLocation, List<Chargepoint>>? = null
     private val backPressedCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
             val value = vm.layersMenuOpen.value
@@ -332,6 +342,7 @@ class MapFragment : Fragment(), OnMapReadyCallback, MenuProvider {
 
         binding.detailAppBar.toolbar.inflateMenu(R.menu.detail)
         favToggle = binding.detailAppBar.toolbar.menu.findItem(R.id.menu_fav)
+        notifyToggle = binding.detailAppBar.toolbar.menu.findItem(R.id.menu_notify_available)
 
         vm.apiName.observe(viewLifecycleOwner) {
             binding.detailAppBar.toolbar.menu.findItem(R.id.menu_edit).title =
@@ -429,6 +440,11 @@ class MapFragment : Fragment(), OnMapReadyCallback, MenuProvider {
             if (context.checkAnyLocationPermission()) {
                 enableLocation(moveTo = true, animate = true)
             }
+        }
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            startPendingAvailabilityWatch()
         }
 
     private fun setupClickListeners() {
@@ -535,6 +551,10 @@ class MapFragment : Fragment(), OnMapReadyCallback, MenuProvider {
             when (it.itemId) {
                 R.id.menu_fav -> {
                     toggleFavorite()
+                    true
+                }
+                R.id.menu_notify_available -> {
+                    toggleAvailabilityWatch()
                     true
                 }
                 R.id.menu_share -> {
@@ -875,6 +895,104 @@ class MapFragment : Fragment(), OnMapReadyCallback, MenuProvider {
         }
     }
 
+    private fun toggleAvailabilityWatch() {
+        val charger = vm.chargerSparse.value ?: return
+        if (vm.watchingAvailability.value == true) {
+            vm.stopWatchingAvailability(charger)
+            Snackbar.make(
+                binding.root, R.string.notify_available_stopped, Snackbar.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        val availability = vm.filteredAvailability.value?.data
+        val occupied = availability?.occupiedChargepoints().orEmpty()
+        when {
+            occupied.size == 1 -> requestAvailabilityWatch(charger, occupied)
+            occupied.size > 1 -> selectChargepointsToWatch(charger, occupied)
+            else -> {
+                val isAvailable = availability?.status?.values
+                    ?.any { ChargepointStatus.AVAILABLE in it } == true
+                Snackbar.make(
+                    binding.root,
+                    if (isAvailable) R.string.notify_available_already else R.string.notify_available_no_data,
+                    Snackbar.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    private fun selectChargepointsToWatch(charger: ChargeLocation, occupied: List<Chargepoint>) {
+        val context = requireContext()
+        val names = occupied.map { cp ->
+            listOfNotNull(
+                nameForPlugType(context.stringProvider(), cp.type),
+                cp.formatPower(Locale.getDefault())
+            ).joinToString(" ")
+        }
+        val checked = BooleanArray(occupied.size) { true }
+        MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.notify_available)
+            .setMultiChoiceItems(names.toTypedArray(), checked) { _, i, isChecked ->
+                checked[i] = isChecked
+            }
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val selected = occupied.filterIndexed { i, _ -> checked[i] }
+                if (selected.isNotEmpty()) requestAvailabilityWatch(charger, selected)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun requestAvailabilityWatch(charger: ChargeLocation, chargepoints: List<Chargepoint>) {
+        pendingAvailabilityWatch = charger to chargepoints
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            && !NotificationManagerCompat.from(requireContext()).areNotificationsEnabled()
+        ) {
+            notificationPermissionLauncher.launch(POST_NOTIFICATIONS)
+        } else {
+            startPendingAvailabilityWatch()
+        }
+    }
+
+    private fun startPendingAvailabilityWatch() {
+        val (charger, chargepoints) = pendingAvailabilityWatch ?: return
+        pendingAvailabilityWatch = null
+        val context = context ?: return
+        val view = view ?: return
+
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            Snackbar.make(view, R.string.notify_available_permission, Snackbar.LENGTH_LONG)
+                .setAction(R.string.settings) {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null)
+                        )
+                    )
+                }
+                .show()
+            return
+        }
+
+        vm.startWatchingAvailability(charger, chargepoints)
+        Snackbar.make(
+            view,
+            getString(
+                R.string.notify_available_started,
+                AvailabilityWatchWorker.WATCH_DURATION.toHours()
+            ),
+            Snackbar.LENGTH_LONG
+        ).show()
+    }
+
+    private fun updateNotifyToggle() {
+        val watching = vm.watchingAvailability.value == true
+        notifyToggle.isVisible = watching || vm.availability.value?.data != null
+        notifyToggle.setIcon(if (watching) R.drawable.ic_notify_on else R.drawable.ic_notify_off)
+        notifyToggle.setTitle(if (watching) R.string.notify_available_stop else R.string.notify_available)
+    }
+
     private fun setupObservers() {
         bottomSheetBehavior.addBottomSheetCallback(object :
             BottomSheetCallback() {
@@ -982,8 +1100,12 @@ class MapFragment : Fragment(), OnMapReadyCallback, MenuProvider {
             updateGallery(it?.data?.photos)
             renderDetailView()
         }
+        vm.watchingAvailability.observe(viewLifecycleOwner) {
+            updateNotifyToggle()
+        }
         vm.availability.observe(viewLifecycleOwner) {
             renderDetailView()
+            updateNotifyToggle()
         }
         vm.filteredAvailability.observe(viewLifecycleOwner) {
             renderDetailView()
