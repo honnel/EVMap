@@ -393,4 +393,16 @@
     <string name="chargeprice_removal_2025_dialog_detail">Costs for Chargeprice data access have risen sharply and can’t be covered by donations, so EVMap can no longer show this data directly. For now, this opens the Chargeprice website. An alternative solution is being developed, but it’ll take time and may start with limited features. Thanks for your patience and support!</string>
     <string name="auto_use_new_map_screen">New map screen (beta)</string>
     <string name="auto_confirm_delete_profile">Delete filter profile “%s“?</string>
+    <string name="notify_available">Notify me when available</string>
+    <string name="notify_available_stop">Stop watching</string>
+    <string name="notify_available_started">You will be notified when this charger becomes available (for up to %d hours)</string>
+    <string name="notify_available_stopped">You will no longer be notified</string>
+    <string name="notify_available_already">This charger is available right now</string>
+    <string name="notify_available_no_data">There is currently no real-time status for this charger</string>
+    <string name="notify_available_permission">Please allow notifications for EVMap</string>
+    <string name="notify_available_watching">Waiting for an available chargepoint…</string>
+    <string name="notify_available_title">Available: %s</string>
+    <string name="notify_available_ended">No chargepoint became available. EVMap has stopped watching.</string>
+    <string name="notification_channel_available">Charger available</string>
+    <string name="notification_channel_watching">Watching chargers</string>
 </resources>
