@@ -24,7 +24,7 @@ android {
         // NOTE: always increase versionCode by 2 since automotive flavor uses versionCode + 1
         versionCode = 284
         versionName = "2.1.5-notify-test"
-        ndk { abiFilters += "arm64-v8a" }
+        ndk { abiFilters += (findProperty("testAbi")?.toString() ?: "arm64-v8a") }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
